@@ -12,12 +12,13 @@ H1 asks for a uniform choice of one evaluation point for the whole family at
 that size. H2 concerns evaluation of a supplied point. On a tree, a suitable
 algorithm stores, at each vertex, the sum of weights of colourings of its
 subtree for each fixed colour of that vertex. H3 concerns the number of colours
-needed to witness a difference.
+needed to witness a difference. The theorem bounded_tree_point proves the
+existence of polynomial-bit weights for all trees up to a given size.
 -/
 
 namespace OMA.R_mo_376613_R1
 
-open OMA.S_mo_376613
+open OMA.S_mo_376613 MvPolynomial
 
 /-- Construct in polynomial time a point separating the finite polynomials. -/
 def H1 : Prop :=
@@ -92,6 +93,76 @@ lemma finite_family_separator {ι : Type*} [Fintype ι] {k D : ℕ}
   have hpair : (i, j) ∈ pairs := Finset.mem_filter.mpr ⟨Finset.mem_univ _, hne⟩
   apply Finset.prod_eq_zero hpair
   simp [delta, heq]
+
+lemma degree_bound (T : FiniteTree) (k : ℕ) : (chromaticIn T k).totalDegree ≤ T.n := by
+  classical
+  unfold chromaticIn
+  apply totalDegree_finsetSum_le
+  intro c _
+  exact (totalDegree_finsetProd _ _).trans (by simp)
+
+/-- One vector of natural weights works simultaneously for every tree with at
+most n vertices. The displayed bound gives a polynomial binary length per
+entry. The proof chooses a point from a finite grid. -/
+lemma bounded_tree_point (n : ℕ) :
+    ∃ z : Fin n → ℕ, (∀ i, z i ≤ ((n + 1) * 2 ^ (n * n)) ^ 2 * n) ∧
+      ∀ A B : FiniteTree, A.n ≤ n → B.n ≤ n →
+        eval z (chromaticIn A n) = eval z (chromaticIn B n) →
+          chromaticIn A n = chromaticIn B n := by
+  classical
+  let Trees := (m : Fin (n + 1)) × {g : SimpleGraph (Fin m.val) // g.IsTree}
+  let tree (t : Trees) : FiniteTree := ⟨t.1.val, t.2.val, t.2.property⟩
+  let index (T : FiniteTree) (h : T.n ≤ n) : Trees :=
+    ⟨⟨T.n, Nat.lt_succ_of_le h⟩, T.graph, T.isTree⟩
+  have hcard : Fintype.card Trees ≤ (n + 1) * 2 ^ (n * n) := by
+    change Fintype.card (Sigma _) ≤ _
+    rw [Fintype.card_sigma]
+    calc
+      _ ≤ ∑ _m : Fin (n + 1), 2 ^ (n * n) := by
+        apply Finset.sum_le_sum
+        intro m _
+        let code (g : SimpleGraph (Fin m.val)) (u v : Fin m.val) := decide (g.Adj u v)
+        have hinj : Function.Injective code := by
+          intro g h heq
+          ext u v
+          exact decide_eq_decide.mp (congrFun (congrFun heq u) v)
+        calc
+          _ ≤ Fintype.card (SimpleGraph (Fin m.val)) := Fintype.card_subtype_le _
+          _ ≤ Fintype.card (Fin m.val → Fin m.val → Bool) := Fintype.card_le_of_injective code hinj
+          _ = 2 ^ (m.val * m.val) := by simp [pow_mul]
+          _ ≤ 2 ^ (n * n) := Nat.pow_le_pow_right (by decide) (Nat.mul_le_mul
+            (Nat.le_of_lt_succ m.isLt) (Nat.le_of_lt_succ m.isLt))
+      _ = _ := by simp
+  let q := Nat.castRingHom ℤ
+  have hq : Function.Injective q := Int.ofNat_injective
+  let P (t : Trees) := MvPolynomial.map q (chromaticIn (tree t) n)
+  have hd (t : Trees) : (P t).totalDegree ≤ n := by
+    change (MvPolynomial.map q _).totalDegree ≤ _
+    unfold totalDegree
+    rw [support_map_of_injective _ hq]
+    exact (degree_bound (tree t) n).trans (Nat.le_of_lt_succ t.1.isLt)
+  let M := ((n + 1) * 2 ^ (n * n)) ^ 2 * n
+  let S := Finset.Icc (0 : ℤ) (M : ℤ)
+  have hS : Fintype.card Trees ^ 2 * n < S.card := by
+    have hM : Fintype.card Trees ^ 2 * n ≤ M :=
+      Nat.mul_le_mul_right n (Nat.pow_le_pow_left hcard 2)
+    have hc : S.card = M + 1 := by simp [S, Int.card_Icc]
+    omega
+  obtain ⟨x, hx, hsep⟩ := finite_family_separator P hd S hS
+  let z (i : Fin n) := (x i).toNat
+  have hxz : q ∘ z = x := by
+    funext i
+    exact Int.toNat_of_nonneg (Finset.mem_Icc.mp (hx i)).1
+  refine ⟨z, ?_, ?_⟩
+  · intro i
+    have h := Int.toNat_le_toNat (Finset.mem_Icc.mp (hx i)).2
+    change (x i).toNat ≤ M
+    simpa using h
+  · intro A B hA hB heval
+    apply MvPolynomial.map_injective q hq
+    apply hsep (index A hA) (index B hB)
+    have hc := congrArg q heval
+    simpa only [map_eval, hxz] using hc
 
 theorem main : H1 → H2 → H3 → type_of% @OMA.S_mo_376613.main := by
   classical
